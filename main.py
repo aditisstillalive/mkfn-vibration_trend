@@ -5,6 +5,9 @@ DBG = os.environ.get('DBG')
 lg = math.log
 PX, PQ, PD, PB = (float(x) for x in os.environ.get("PP", "5 0.85 3 0.5").split())
 PH = [float(x) for x in os.environ.get("PH", "0.5 1 2").split()]
+RC = float(os.environ.get("RC", "0.8"))
+SG = float(os.environ.get("SG", "4"))
+RM = float(os.environ.get("RM", "1"))
 HM = int(os.environ.get("HM", "0"))
 HW, HE, HR = (float(x) for x in os.environ.get("HP", "0 0 8").split())
 
@@ -43,7 +46,7 @@ def classify(T, V):
     ya = [Y[k] for k in act]
     m = len(act)
     # restart points: first active reading after floor readings or a long silent gap
-    rs = {0} | {j for j in range(1, m) if ta[j] - ta[j - 1] > (1.5 if act[j] - act[j - 1] > 1 else 4)}
+    rs = {0} | {j for j in range(1, m) if ta[j] - ta[j - 1] > (1.5 if act[j] - act[j - 1] > 1 else SG)}
     sg = 1.4826 * med([abs(ya[j] - ya[j - 1]) for j in range(1, m)]) / math.sqrt(2)
     G = max(lg(1.6), 6 * sg)
     # isolated glitches
@@ -61,7 +64,7 @@ def classify(T, V):
             continue
         p = j
     # clean readings with restart flag (within 3 days after a restart) and segment id
-    t, y, rw, sgid = [], [], [], []
+    t, y, rw, sgid, st = [], [], [], [], []
     lr, sid = -1e9, 0
     for j in range(m):
         if j in rs:
@@ -70,7 +73,7 @@ def classify(T, V):
         if j not in gl:
             if t and ta[j] - t[-1] > 3:
                 sid += 1
-            t.append(ta[j]); y.append(ya[j]); rw.append(j and ta[j] - lr < 3); sgid.append(sid)
+            t.append(ta[j]); y.append(ya[j]); rw.append(j and ta[j] - lr < 3); sgid.append(sid); st.append(j > 0 and j in rs)
     N = len(t)
     # thin very long series to <= ~1500 points (medians of consecutive groups)
     w = -(-N // 1500)
@@ -80,6 +83,7 @@ def classify(T, V):
         y = [med(y[i:i + w]) for i in idx]
         rw = [rw[i] for i in idx]
         sgid = [sgid[i] for i in idx]
+        st = [any(st[i:i + w]) for i in idx]
         N = len(t)
     s = [med([y[j] for j in range(max(0, k - 2), min(N, k + 3)) if sgid[j] == sgid[k]]) for k in range(N)]
     dl = max(lg(1.1), PD * sg)
@@ -105,19 +109,21 @@ def classify(T, V):
             k = j
             continue
         i = k
+        while i < j - 1 and y[i] <= e + PB * dl:
+            i += 1
         while i > 0 and y[i - 1] > e + PB * dl:
             i -= 1
         on = (t[i - 1] + t[i]) / 2 if i else t[0]
         bl = med([y[i2] for i2 in pre])
-        lab = shape(t, y, s, on, bl, sg)
+        lab = shape(t, y, s, on, bl, sg, k, j)
         dbg('departure', round(t[k], 2), 'onset', round(on, 2), 'e', round(e, 3), 'bl', round(bl, 3), lab)
         if lab == 0:
             k = j  # too little before the onset: not a confirmable change here
             continue
         if lab is None:
             break  # not confirmable (too close to the end)
-        if lab == 'spike_recovery' and rw[i]:
-            k = j  # restart transient: keep scanning
+        if lab == 1 or lab == 'spike_recovery' and st[i]:
+            k = j  # recurring level or restart transient: keep scanning
             continue
         if lab == 'sustained_rise':
             on = hinge(t, s, on, t[k]) if HM else hinge0(t, y, bl, on, t[k])
@@ -127,7 +133,8 @@ def classify(T, V):
         return res
     # --- rule C: an elevated tail of 2..5 clean readings
     pre = [j for j in range(N - 6) if not rw[j]] or list(range(N))
-    e = q([s[j] for j in pre], 0.85) + dl
+    e = q([s[j] for j in pre], PQ) + dl
+    R = max(s[j] for j in pre)  # highest earlier operating level
     yc = [ya[j] for j in range(m) if j not in gl]
     tc = [ta[j] for j in range(m) if j not in gl]
     k = len(yc)
@@ -136,12 +143,14 @@ def classify(T, V):
     if 2 <= len(yc) - k <= 5 and k:
         f = tc[k]
         p = max(x for x in ta if x < f)
-        if ta[-1] - (p + f) / 2 < 7 and not (f - p > 1.5 and any(x in rs for x in range(m) if ta[x] == f)):
+        r = max(ta[x] for x in rs if ta[x] <= f)
+        dbg('C tail', len(yc) - k, 'f', f, 'p', p, 'restart', r, 'tail', round(med(yc[k:]), 3), 'R', round(R, 3))
+        if ta[-1] - (p + f) / 2 < 7 and (r == ta[0] or f > r) and med(yc[k:]) > R + RM * dl:
             return 'insufficient_data', None
     return 'no_change', None
 
 
-def shape(t, y, s, on, bl, sg):
+def shape(t, y, s, on, bl, sg, kd, jd):
     post = [k for k in range(len(t)) if t[k] >= on]
     prei = [k for k in range(len(t)) if t[k] < on]
     if len(prei) < 6 or t[prei[-1]] - t[prei[0]] < 10:
@@ -158,6 +167,15 @@ def shape(t, y, s, on, bl, sg):
     P = max(s[k] for k in post)
     dbg('  B', round(bl, 3), 'P', round(P, 3), 'E', round(E, 3), 'm2', round(m2, 3), 'm3', round(m3, 3))
     if E - bl < 0.5 * (P - bl):
+        # a level that comes back after recovering is a recurring operating level, not a spike
+        kp = max(range(kd, jd), key=lambda k: s[k])
+        P = s[kp]
+        kr = next((k for k in range(kp, len(t)) if s[k] < bl + 0.5 * (P - bl)), len(t))
+        run = 0
+        for k in range(kr, len(t)):
+            run = run + 1 if s[k] > bl + RC * (P - bl) else 0
+            if run >= 3:
+                return 1
         return 'spike_recovery'
     if m3 - m2 > max(0.12 * (m3 - bl), 2 * sg):
         return 'sustained_rise'
