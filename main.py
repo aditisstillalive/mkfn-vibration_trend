@@ -96,10 +96,15 @@ def classify(T, V):
     res = None
     k = 0
     while k < N:
-        pre = [j for j in range(k) if not rw[j] and t[j] < t[k] - PX]
-        if len(pre) < 6 or t[k] - t[0] < 10:
+        if k < 6 or t[k] - t[0] < 10:
             k += 1
             continue
+        # envelope from earlier settled readings (fall back to looser sets when few)
+        pre = [j for j in range(k) if not rw[j] and t[j] < t[k] - PX]
+        if len(pre) < 6:
+            pre = [j for j in range(k) if not rw[j]]
+            if len(pre) < 6:
+                pre = list(range(k))
         e = q([s[j] for j in pre], PQ)
         thr = e + dl
         if s[k] <= thr:
