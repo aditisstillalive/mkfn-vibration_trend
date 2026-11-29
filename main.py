@@ -7,6 +7,7 @@ PX, PQ, PD, PB = (float(x) for x in os.environ.get("PP", "5 0.85 3 0.5").split()
 PH = [float(x) for x in os.environ.get("PH", "0.5 1 2").split()]
 RC = float(os.environ.get("RC", "0.8"))
 SG = float(os.environ.get("SG", "4"))
+SE, ST = int(os.environ.get("SE", "1")), float(os.environ.get("ST", "0.08"))
 RM = float(os.environ.get("RM", "1"))
 HM = int(os.environ.get("HM", "0"))
 HW, HE, HR = (float(x) for x in os.environ.get("HP", "0 0 8").split())
@@ -28,14 +29,16 @@ def classify(T, V):
     # --- floor (inactive) readings: a big gap in the sorted log values with a much lower cluster
     L = sorted(Y)
     cut = -1e9
-    for g in sorted(range(n - 1), key=lambda k: L[k] - L[k + 1]):
+    for g in sorted(range(n - 1), key=lambda k: L[k] - L[k + 1])[:30]:
         if L[g + 1] - L[g] < lg(1.4):
             break
         c = (L[g] + L[g + 1]) / 2
         hi = [k for k in range(n) if Y[k] > c]
         # a low block wholly before the high block may just be a baseline before a step: demand a wider ratio
         need = lg(8) if all(Y[k] > c for k in range(hi[0], n)) else lg(3)
-        if g < n - 6 and med(L[:g + 1]) < med(L[g + 1:]) - need:
+        # isolated high readings are glitches, not activity: the high side must mostly come in runs
+        runs = sum(1 for a, b in zip([-9] + hi, hi) if b - a > 1)
+        if len(hi) > 2 and runs < 0.75 * len(hi) and med(L[:g + 1]) < med(L[g + 1:]) - (need if len(hi) > 5 else lg(8)):
             cut = c
             break
     act = [k for k in range(n) if Y[k] > cut]
@@ -161,11 +164,13 @@ def shape(t, y, s, on, bl, sg, kd, jd):
     py = [y[k] for k in post]
     t0, t1 = pt[0], pt[-1]
     D = t1 - t0
-    part = lambda a, b: med([v for x, v in zip(pt, py) if t0 + a * D <= x <= t0 + b * D] or [bl])
-    m2, m3 = part(1 / 3, 2 / 3), part(2 / 3, 1)
-    E = med([v for x, v in zip(pt, py) if x >= t1 - max(2, 0.15 * D)])
+    we = t1 - max(2, 0.15 * D)
+    E = med([v for x, v in zip(pt, py) if x >= we])
+    mid = [v for x, v in zip(pt, py) if t0 + D / 3 <= x < we]
+    m2 = med(mid) if mid else E
+    m3 = med([v for x, v in zip(pt, py) if x >= t0 + 2 * D / 3])
     P = max(s[k] for k in post)
-    dbg('  B', round(bl, 3), 'P', round(P, 3), 'E', round(E, 3), 'm2', round(m2, 3), 'm3', round(m3, 3))
+    dbg('  B', round(bl, 3), 'P', round(P, 3), 'E', round(E, 3), 'm2', round(m2, 3), 'rec', round((E - bl) / (P - bl), 2), 'rise', round((E - m2) / max(1e-9, E - bl), 2))
     if E - bl < 0.5 * (P - bl):
         # a level that comes back after recovering is a recurring operating level, not a spike
         kp = max(range(kd, jd), key=lambda k: s[k])
@@ -177,7 +182,7 @@ def shape(t, y, s, on, bl, sg, kd, jd):
             if run >= 3:
                 return 1
         return 'spike_recovery'
-    if m3 - m2 > max(0.12 * (m3 - bl), 2 * sg):
+    if (E if SE else m3) - m2 > max(ST * ((E if SE else m3) - bl), 2 * sg):
         return 'sustained_rise'
     return 'step_stable'
 
