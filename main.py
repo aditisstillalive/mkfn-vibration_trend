@@ -87,8 +87,11 @@ def H(t,y,b,o,td):
 I=os.environ.get('MAKEFUN_INPUT_DIR','/input');O=os.environ.get('MAKEFUN_OUTPUT_DIR','/output')
 for f in os.listdir(I):
  if f.endswith('.in'):
-  d=json.load(open(f'{I}/{f}',encoding='utf-8'));T,V=zip(*sorted(zip(d['timestamps'],d['values'])))
-  try:l,o=C(list(T),list(V))
-  except Exception:l,o='no_change',None
-  if o is not None:o=min(max(o,T[0]),T[-1])
+  b='insufficient_data'
+  try:
+   d=json.load(open(f'{I}/{f}',encoding='utf-8'));T,V=zip(*sorted(zip(d['timestamps'],d['values'])))
+   if len(T)>14:b='no_change'
+   l,o=C(list(T),list(V))
+   if o is not None:o=min(max(o,T[0]),T[-1])
+  except Exception:l,o=b,None
   open(f'{O}/{f[:-3]}.out','w',encoding='utf-8').write(json.dumps({'label':l,'onset_time':o})+'\n')
