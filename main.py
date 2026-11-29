@@ -35,7 +35,7 @@ def classify(T, V):
         c = (L[g] + L[g + 1]) / 2
         hi = [k for k in range(n) if Y[k] > c]
         # a low block wholly before the high block may just be a baseline before a step: demand a wider ratio
-        need = lg(8) if all(Y[k] > c for k in range(hi[0], n)) else lg(3)
+        need = lg(8) if n - hi[0] - len(hi) < 0.1 * (n - len(hi)) else lg(3)
         # isolated high readings are glitches, not activity: the high side must mostly come in runs
         runs = sum(1 for a, b in zip([-9] + hi, hi) if b - a > 1)
         if len(hi) > 2 and runs < 0.75 * len(hi) and med(L[:g + 1]) < med(L[g + 1:]) - (need if len(hi) > 5 else lg(8)):
