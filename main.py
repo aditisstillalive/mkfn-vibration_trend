@@ -10,7 +10,8 @@ SG = float(os.environ.get("SG", "4"))
 SE, ST = int(os.environ.get("SE", "1")), float(os.environ.get("ST", "0.08"))
 RM = float(os.environ.get("RM", "1"))
 HM = int(os.environ.get("HM", "0"))
-HW, HE, HR = (float(x) for x in os.environ.get("HP", "0 0 8").split())
+HB = float(os.environ.get("HB", "3"))
+HW, HE, HR = (float(x) for x in os.environ.get("HP", "20 15 12").split())
 
 
 def q(a, p):
@@ -193,8 +194,8 @@ def shape(t, y, s, on, bl, sg, kd, jd):
 
 
 def hinge0(t, y, b, on, td):
-    b = med([y[k] for k in range(len(t)) if on - 10 <= t[k] < on] or [b])
-    W = [k for k in range(len(t)) if on - 12 <= t[k] <= td + max(3, td - on)]
+    b = med([y[k] for k in range(len(t)) if on - HE <= t[k] < on - HB] or [b])
+    W = [k for k in range(len(t)) if on - HW <= t[k] <= td + max(3, td - on)]
     best, bt = 1e18, on
     for c in W:
         tau = t[c]
