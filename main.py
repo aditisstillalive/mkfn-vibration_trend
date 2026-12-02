@@ -27,11 +27,11 @@ def C(T,V):
   if j not in gl:
    if t and ta[j]-t[-1]>3:i+=1
    t+=[ta[j]];y+=[ya[j]];rw+=[j and ta[j]-lr<3];sd+=[i];st+=[j>0 and j in R]
- N=len(t);w=-(-N//1500);x=range(0,N,w);t=[t[i]for i in x];y=[M(y[i:i+w])for i in x];rw=[rw[i]for i in x];sd=[sd[i]for i in x];st=[any(st[i:i+w])for i in x];N=len(t)
+ w=-(-len(t)//1500);t,y,rw,sd,st=[a[::w]for a in(t,y,rw,sd,st)];N=len(t)
  s=[M([y[j]for j in range(max(0,k-2),min(N,k+3))if sd[j]==sd[k]])for k in range(N)]
  d=max(L(1.1),3*sg);k=0
  while k<N:
-  if k<6 or t[k]-t[0]<10:k+=1;continue
+  if t[k]-t[0]<10:k+=1;continue
   P=[j for j in range(k)if not rw[j]and t[j]<t[k]-5]
   if len(P)<6:P=range(k)
   e=Q([s[j]for j in P]);h=e+d
